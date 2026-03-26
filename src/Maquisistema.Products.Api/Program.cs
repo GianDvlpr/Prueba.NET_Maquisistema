@@ -1,42 +1,49 @@
+using FluentValidation;
+using Maquisistema.Products.Api.Middlewares;
+using Maquisistema.Products.Application.Contracts;
+using Maquisistema.Products.Infrastructure.Caching;
+using Maquisistema.Products.Infrastructure.Persistence;
+using Maquisistema.Products.Infrastructure.Repositories;
+using Maquisistema.Products.Infrastructure.Services;
+using MediatR;
+using Microsoft.EntityFrameworkCore;
+
 var builder = WebApplication.CreateBuilder(args);
 
-// Add services to the container.
+builder.Services.AddControllers();
 builder.Services.AddEndpointsApiExplorer();
 builder.Services.AddSwaggerGen();
 
+builder.Services.AddDbContext<AppDbContext>(options =>
+    options.UseSqlite(builder.Configuration.GetConnectionString("DefaultConnection")));
+
+builder.Services.AddMemoryCache();
+builder.Services.AddHttpClient();
+
+builder.Services.AddMediatR(cfg =>
+    cfg.RegisterServicesFromAssembly(typeof(Maquisistema.Products.Application.Features.Products.Commands.CreateProductCommand).Assembly));
+
+builder.Services.AddValidatorsFromAssembly(typeof(Maquisistema.Products.Application.Features.Products.Commands.CreateProductCommandValidator).Assembly);
+
+builder.Services.AddScoped<IProductRepository, ProductRepository>();
+builder.Services.AddHttpClient<IDiscountService, DiscountService>();
+builder.Services.AddScoped<IProductStatusCacheService, ProductStatusCacheService>();
+
 var app = builder.Build();
 
-// Configure the HTTP request pipeline.
-if (app.Environment.IsDevelopment())
+using (var scope = app.Services.CreateScope())
 {
-    app.UseSwagger();
-    app.UseSwaggerUI();
+    var dbContext = scope.ServiceProvider.GetRequiredService<AppDbContext>();
+    dbContext.Database.EnsureCreated();
 }
 
-app.UseHttpsRedirection();
+app.UseSwagger();
+app.UseSwaggerUI();
 
-var summaries = new[]
-{
-    "Freezing", "Bracing", "Chilly", "Cool", "Mild", "Warm", "Balmy", "Hot", "Sweltering", "Scorching"
-};
+app.UseMiddleware<RequestTimingMiddleware>();
 
-app.MapGet("/weatherforecast", () =>
-{
-    var forecast =  Enumerable.Range(1, 5).Select(index =>
-        new WeatherForecast
-        (
-            DateOnly.FromDateTime(DateTime.Now.AddDays(index)),
-            Random.Shared.Next(-20, 55),
-            summaries[Random.Shared.Next(summaries.Length)]
-        ))
-        .ToArray();
-    return forecast;
-})
-.WithName("GetWeatherForecast");
+app.UseAuthorization();
+
+app.MapControllers();
 
 app.Run();
-
-record WeatherForecast(DateOnly Date, int TemperatureC, string? Summary)
-{
-    public int TemperatureF => 32 + (int)(TemperatureC / 0.5556);
-}
